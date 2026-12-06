@@ -90,6 +90,7 @@ export interface RouteRegistrar {
   register(route: {
     readonly kind: 'exact'
     readonly path: string
+    readonly auth: 'required'
     readonly handler: (req: RouteRequest, res: RouteResponse) => void | Promise<void>
   }): () => void
 }
@@ -147,6 +148,7 @@ export function registerSupervisionRoutes(server: RouteRegistrar, target: Superv
   const disposeState = server.register({
     kind: 'exact',
     path: STATE_PATH,
+    auth: 'required',
     handler: (req, res) => {
       if (req.method !== 'GET') {
         res.statusCode = 405
@@ -160,6 +162,7 @@ export function registerSupervisionRoutes(server: RouteRegistrar, target: Superv
   const disposeReclaim = server.register({
     kind: 'exact',
     path: RECLAIM_PATH,
+    auth: 'required',
     handler: async (req, res) => {
       if (req.method !== 'POST') {
         res.statusCode = 405
