@@ -21,7 +21,7 @@
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=22",
-    "dsh": "^0.2.2-rc.5"
+    "dsh": "^0.2.3-alpha.4"
   },
   "files": [
     "lib/index.js",
@@ -74,11 +74,11 @@
     "test:release": "node --test scripts/release.test.mjs"
   },
   "peerDependencies": {
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
-    "@types/react": "^18.3.31",
+    "@types/react": "^19.3.3",
     "dsh-supervision-protocol": "workspace:*",
     "tsdown": "^0.23.7",
     "typescript": "^5.9.2"
