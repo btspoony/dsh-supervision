@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Changed
+
+- Upgrade the `dsh` engine range to `^0.3.0-rc.1`.
+- Read the blank-session projection through `sessionProjections.getProjectionsFromCache()`; the `sessionProjectionCache.cachedSnapshot()` read was removed in 0.3.0-rc.1.
+
 ## [0.3.0-alpha.1] - 2026-12-09
 
 ### Changed
