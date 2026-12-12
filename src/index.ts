@@ -599,11 +599,10 @@ function workspaceSessions(value: unknown): ReadonlySet<string> | undefined {
 /** The `ctx.sessionProjections` surface `blankSessions` needs. */
 interface ProjectionsLike {
   summaryKeys(): readonly string[]
-}
-
-/** The `ctx.sessionProjectionCache` surface that answers for a cold session. */
-interface ProjectionCacheLike {
-  cachedSnapshot(header: unknown, keys: readonly string[]): { readonly values?: Readonly<Record<string, unknown>> } | undefined
+  getProjectionsFromCache(
+    header: unknown,
+    keys: readonly string[],
+  ): { readonly values?: Readonly<Record<string, unknown>> } | undefined
 }
 
 /**
@@ -779,8 +778,8 @@ async function visibleSessions(ctx: PluginContext, isBridged: (session: string) 
 
 /**
  * The ids of sessions with no turn yet. The sidebar hides them, so an `attach`
- * to one would land on a session the operator cannot see; the projection cache
- * answers for cold sessions exactly as it does for the UI's own list.
+ * to one would land on a session the operator cannot see; the cached projection
+ * read answers for cold sessions exactly as it does for the UI's own list.
  * @param ctx - the plugin context.
  * @param sessions - the ids to evaluate, each with the header the cache keys on.
  * @returns the blank ids; empty when the host mounts no projection services.
@@ -790,13 +789,12 @@ function blankSessions(
   sessions: readonly { readonly id: string; readonly header: unknown }[],
 ): ReadonlySet<string> {
   const projections = ctx.get?.('sessionProjections') as ProjectionsLike | undefined
-  const cache = ctx.get?.('sessionProjectionCache') as ProjectionCacheLike | undefined
   const blank = new Set<string>()
-  if (typeof projections?.summaryKeys !== 'function' || typeof cache?.cachedSnapshot !== 'function') return blank
+  if (typeof projections?.summaryKeys !== 'function' || typeof projections.getProjectionsFromCache !== 'function') return blank
   const keys = projections.summaryKeys()
   for (const { id, header } of sessions) {
     try {
-      const metadata = cache.cachedSnapshot(header, keys)?.values?.['sessionListMetadata'] as { readonly blank?: boolean } | undefined
+      const metadata = projections.getProjectionsFromCache(header, keys)?.values?.['sessionListMetadata'] as { readonly blank?: boolean } | undefined
       if (metadata?.blank === true) blank.add(id)
     } catch {
       // A row the cache cannot answer is listed: a missing projection column is

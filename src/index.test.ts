@@ -162,7 +162,7 @@ class FakeHost {
   historyError: string | undefined = undefined
   /** When set, `readSession` holds its answer until this resolves. */
   historyWait: Promise<void> | undefined = undefined
-  /** Sessions the projection cache marks blank (no turn yet). */
+  /** Sessions the cached projection read marks blank (no turn yet). */
   blankSessions: string[] = []
   /** What the sidebar's `sessionController.list` answers, when mounted. */
   controllerItems: { sessionId: string; cwd?: string; blank: boolean; agentAvailable: boolean }[] | undefined = undefined
@@ -377,10 +377,10 @@ class FakeHost {
                 },
               }
         }
-        if (name === 'sessionProjections') return { summaryKeys: () => ['sessionListMetadata'] }
-        if (name === 'sessionProjectionCache') {
+        if (name === 'sessionProjections') {
           return {
-            cachedSnapshot: (header: { id: string }) => ({
+            summaryKeys: () => ['sessionListMetadata'],
+            getProjectionsFromCache: (header: { id: string }) => ({
               values: { sessionListMetadata: { blank: this.blankSessions.includes(header.id) } },
             }),
           }
