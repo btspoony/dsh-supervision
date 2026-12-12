@@ -21,7 +21,7 @@
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=22",
-    "dsh": "^0.2.3-alpha.4"
+    "dsh": "^0.3.0-rc.1"
   },
   "files": [
     "lib/index.js",
