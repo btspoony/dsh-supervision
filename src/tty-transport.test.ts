@@ -1,8 +1,8 @@
 /**
- * TtyTransport behaviour over a fake terminal: the synthesized first session,
- * the refusal that keeps the transport mounted, unbridged re-entry, line
- * serialization behind an in-flight hello, reclaim and close. No real tty, so
- * the suite runs anywhere.
+ * TtyTransport behaviour over a fake terminal: no takeover at mount, the
+ * explicit `/new` and `/attach` that bind, the refusal that keeps the transport
+ * mounted, unbridged re-entry, line serialization behind an in-flight hello,
+ * reclaim and close. No real tty, so the suite runs anywhere.
  */
 
 import assert from 'node:assert/strict'
@@ -133,18 +133,32 @@ class Host {
   }
 }
 
-/** A mounted transport over a fake terminal and a fake host. */
+/** A mounted transport over a fake terminal and a fake host, bridged by `/new`. */
 async function mounted(): Promise<{ io: FakeTty; host: Host; transport: TtyTransport }> {
   const io = new FakeTty()
   const host = new Host()
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
+  io.type('/new')
+  await until(() => host.bridge?.session !== undefined)
   return { io, host, transport }
 }
 
-test('start creates the first session from the bare default hello', async () => {
-  const { io, host } = await mounted()
-  assert.deepEqual(host.hellos, [{ t: 'hello', proto: PROTO, pid: process.pid, new: { cwd: process.cwd() } }])
+test('start bridges nothing; an explicit /new creates the first session', async () => {
+  const io = new FakeTty()
+  const host = new Host()
+  const transport = new TtyTransport(io)
+  await transport.start(host.handlers)
+
+  // Starting `dsh web` is not a takeover: nothing is created or bridged until
+  // the terminal explicitly asks for a session.
+  await settle()
+  assert.deepEqual(host.hellos, [])
+  assert.deepEqual(io.out, [])
+
+  io.type('/new')
+  await until(() => host.bridge?.session !== undefined)
+  assert.deepEqual(host.hellos, [{ t: 'hello', proto: PROTO, pid: process.pid }])
   // `welcome` reaches the terminal as the root idle record.
   assert.equal(io.out.length, 1)
   assert.match(io.out[0] ?? '', /state=idle/)
@@ -195,6 +209,8 @@ test('a refused create renders the error record and stays mounted', async () => 
   host.refuse = 'no model'
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
+  io.type('/new')
+  await until(() => io.out.length === 1)
 
   assert.match(io.out.at(-1) ?? '', /state=error/)
   // `msg` rides base64 inside the OSC record, exactly as the forwarder writes it.
@@ -213,47 +229,41 @@ test('a refused create renders the error record and stays mounted', async () => 
 test('an unbridged /new without a cwd sends the bare hello arm', async () => {
   const io = new FakeTty()
   const host = new Host()
-  host.refuse = 'no model'
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
 
-  host.refuse = undefined
   io.type('/new')
-  await until(() => host.hellos.length === 2)
-  assert.deepEqual(host.hellos[1], { t: 'hello', proto: PROTO, pid: process.pid })
+  await until(() => host.hellos.length === 1)
+  assert.deepEqual(host.hellos[0], { t: 'hello', proto: PROTO, pid: process.pid })
 })
 
 test('an unbridged /new with a relative path is refused without a hello', async () => {
   const io = new FakeTty()
   const host = new Host()
-  host.refuse = 'no model'
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
   io.out.length = 0
 
   io.type('/new relative/dir')
   await until(() => io.out.length === 1)
-  assert.equal(host.hellos.length, 1)
+  assert.equal(host.hellos.length, 0)
   assert.deepEqual(io.out, ['new failed: relative/dir is not an absolute path\n'])
 })
 
 test('an unbridged /attach re-enters hello with the attach arm', async () => {
   const io = new FakeTty()
   const host = new Host()
-  host.refuse = 'no model'
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
 
-  host.refuse = undefined
   io.type('/attach session-abc')
-  await until(() => host.hellos.length === 2)
-  assert.deepEqual(host.hellos[1], { t: 'hello', proto: PROTO, pid: process.pid, attach: 'session-abc' })
+  await until(() => host.hellos.length === 1)
+  assert.deepEqual(host.hellos[0], { t: 'hello', proto: PROTO, pid: process.pid, attach: 'session-abc' })
 })
 
 test('an unbridged stray line gets one guidance echo; a blank line gets none', async () => {
   const io = new FakeTty()
   const host = new Host()
-  host.refuse = 'no model'
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
   io.out.length = 0
@@ -307,10 +317,11 @@ test('a dead surface never replays the lines buffered behind an in-flight hello'
   const hold = new Latch()
   host.hold = hold
   const transport = new TtyTransport(io)
-  const started = transport.start(host.handlers)
+  await transport.start(host.handlers)
+  io.type('/new')
   await until(() => host.hellos.length === 1)
 
-  // Typed while the first hello is still in flight: they wait in the feed.
+  // Typed while the /new hello is still in flight: they wait in the feed.
   io.type('/attach session-2')
   io.type('/new /tmp')
   // The pty goes away; the next write marks this transport dead for good.
@@ -318,7 +329,6 @@ test('a dead surface never replays the lines buffered behind an in-flight hello'
   host.bridge?.send({ t: 'echo', text: 'boom' })
 
   hold.open()
-  await started
   await settle()
 
   // A dead transport can never bind again, so those lines must not drive a
@@ -333,6 +343,8 @@ test('a dead surface with no bound session still closes the feed', async () => {
   host.refuse = 'create failed'
   const transport = new TtyTransport(io)
   await transport.start(host.handlers)
+  io.type('/new')
+  await until(() => host.bridge !== undefined)
   // The refused hello finished its own bridge: no session is bound here.
   assert.equal(host.bridge?.session, undefined)
 
@@ -364,14 +376,15 @@ test('a line typed during an in-flight hello waits for the binding', async () =>
   const hold = new Latch()
   host.hold = hold
   const transport = new TtyTransport(io)
-  const started = transport.start(host.handlers)
+  await transport.start(host.handlers)
+  io.type('/new')
 
-  // Queued before the first hello settles: it must not be handled unbridged.
+  // Queued before the /new hello settles: it must not be handled unbridged.
   io.type('steer after hello')
   await until(() => host.hellos.length === 1)
   assert.deepEqual(host.lines, [])
   hold.open()
-  await started
+  await settle()
   await until(() => host.lines.length === 1)
   assert.deepEqual(host.lines, [{ text: 'steer after hello', session: 'session-1' }])
 })
@@ -401,13 +414,14 @@ test('a claim that settles after close binds nothing', async () => {
   const hold = new Latch()
   host.hold = hold
   const transport = new TtyTransport(io)
-  const started = transport.start(host.handlers)
+  await transport.start(host.handlers)
+  io.type('/new')
   await until(() => host.hellos.length === 1)
 
   // The first hello is still in flight, so disposal must win over it.
   await transport.close()
   hold.open()
-  await started
+  await settle()
   assert.equal(host.bridge?.session, undefined)
   assert.deepEqual(host.byes, [])
 })
@@ -629,10 +643,10 @@ test('a mounted bridge never puts the terminal into raw mode', async () => {
   const host = new Host()
   const transport = new TtyTransport(open.io)
   await transport.start(host.handlers)
+  stdin.emit('data', '/new\n')
   await until(() => host.bridge?.session !== undefined)
 
   // A line typed while bound reaches the host, and no terminal mode was touched.
-  void open.io.lines()
   stdin.emit('data', 'a steer line\n')
   await until(() => host.lines.length === 1)
   assert.deepEqual(host.lines, [{ text: 'a steer line', session: host.bridge?.session }])
@@ -694,6 +708,7 @@ test('end of terminal input reports and finishes the bridge instead of leaving i
   const host = new Host()
   const transport = new TtyTransport(open.io)
   await transport.start(host.handlers)
+  stdin.emit('data', '/new\n')
   await until(() => host.bridge?.session !== undefined)
 
   // Ctrl+D in line mode is EOF on stdin: the keyboard is gone for good.

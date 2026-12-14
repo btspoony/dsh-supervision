@@ -698,7 +698,8 @@ test('a herdr-core terminal id mounts the tty and the socket surface together', 
   const tty = new FakeTty()
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
-    // The synthesized first hello creates a session and binds it to the tty.
+    // The explicit /new creates a session and binds it to the tty.
+    tty.feed('/new')
     await untilBridged(host)
     // Both surfaces: the tty renders, and the socket answers discovery.
     assert.ok(existsSync(await listening(dir)))
@@ -733,7 +734,8 @@ test('DSH_SUP_TERMINAL_ID mounts the tty and keeps the socket surface', async ()
   const tty = new FakeTty()
   await withTerminal({ dshSup: 'sup-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
-    // The synthesized first hello creates a session and binds it to the tty.
+    // The explicit /new creates a session and binds it to the tty.
+    tty.feed('/new')
     await untilBridged(host)
     assert.ok(existsSync(await listening(dir)))
     host.dispose()
@@ -747,6 +749,7 @@ test('the plugin terminal id outranks the fallback, and an empty value falls thr
     const host = new FakeHost()
     const tty = new FakeTty()
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     await untilBridged(host)
     assert.ok(existsSync(await listening(dir)))
     host.dispose()
@@ -757,6 +760,7 @@ test('the plugin terminal id outranks the fallback, and an empty value falls thr
     const host = new FakeHost()
     const tty = new FakeTty()
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     await untilBridged(host)
     assert.ok(existsSync(await listening(dir)))
     host.dispose()
@@ -804,6 +808,7 @@ test('a socket attach to the session the tty already holds is refused as busy', 
   const tty = new FakeTty()
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     await untilBridged(host)
     const client = new Client(await listening(dir))
     await client.ready()
@@ -821,13 +826,14 @@ test('a socket attach to the session the tty already holds is refused as busy', 
   })
 })
 
-test('the tty first session retries while the agent factory is still missing', async () => {
+test("the tty's first /new retries while the agent factory is still missing", async () => {
   const dir = tempDir()
   const host = new FakeHost()
   const tty = new FakeTty()
   host.failCreate = 2
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     // The retries sleep on a real timer, so poll with one instead of setImmediate.
     for (let attempt = 0; attempt < 100 && host.created.length === 0; attempt += 1) {
       await new Promise<void>(resolve => { setTimeout(resolve, 25) })
@@ -853,7 +859,7 @@ test('a created session carries the default model and mounts the default preset'
   host.dispose()
 })
 
-test('the tty boot create waits for a late preset registry and mounts it', async () => {
+test("the tty's first /new waits for a late preset registry and mounts it", async () => {
   const dir = tempDir()
   const host = new FakeHost()
   const tty = new FakeTty()
@@ -863,6 +869,7 @@ test('the tty boot create waits for a late preset registry and mounts it', async
   host.presetsDelay = 3
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     for (let attempt = 0; attempt < 400 && host.mountedPresets.length === 0; attempt += 1) {
       await new Promise<void>(resolve => { setTimeout(resolve, 25) })
     }
@@ -876,7 +883,7 @@ test('the tty boot create waits for a late preset registry and mounts it', async
   })
 })
 
-test('a preset-less boot spends one 30 s window, then creates a plain session', async () => {
+test('a preset-less first /new spends one 30 s window, then creates a plain session', async () => {
   const dir = tempDir()
   const host = new FakeHost()
   const tty = new FakeTty()
@@ -885,6 +892,7 @@ test('a preset-less boot spends one 30 s window, then creates a plain session', 
   host.defaultPreset = undefined
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     for (let attempt = 0; attempt < 1700 && host.created.length === 0; attempt += 1) {
       await new Promise<void>(resolve => { setTimeout(resolve, 25) })
     }
@@ -905,6 +913,7 @@ test('a late preset registry still mounts on a host without the model service', 
   // No defaultModel: the preset wait must not depend on it.
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     for (let attempt = 0; attempt < 400 && host.mountedPresets.length === 0; attempt += 1) {
       await new Promise<void>(resolve => { setTimeout(resolve, 25) })
     }
@@ -923,6 +932,7 @@ test('the factory keeps retrying after the preset wait inside the same window', 
   host.failCreate = 3
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     for (let attempt = 0; attempt < 600 && host.mountedPresets.length === 0; attempt += 1) {
       await new Promise<void>(resolve => { setTimeout(resolve, 25) })
     }
@@ -950,16 +960,17 @@ test('a created session is attached to its workspace and unarchived', async () =
   host.dispose()
 })
 
-test('the tty boot session attaches once the workspace registry settles', async () => {
+test("the tty's first /new attaches once the workspace registry settles", async () => {
   const dir = tempDir()
   const host = new FakeHost()
   const tty = new FakeTty()
-  // The tty's first session is created in the process directory.
+  // The tty's first /new is created in the process directory.
   host.workspacePath = process.cwd()
-  // The registry is registered after the boot create has already run.
+  // The registry is registered after the first /new has already run.
   host.workspaceDelay = 4
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     for (let attempt = 0; attempt < 400 && host.attachedSessions.length === 0; attempt += 1) {
       await new Promise<void>(resolve => { setTimeout(resolve, 25) })
     }
@@ -1944,7 +1955,8 @@ async function withRacedBind(
   const tty = new FakeTty()
   await withTerminal({ dshSup: 'tty-1' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
-    // The synthesized tty hello binds its own session first, so both surfaces exist.
+    // The explicit /new binds a tty session first, so both surfaces exist.
+    tty.feed('/new')
     await untilBridged(host)
     let release: () => void = () => {}
     host.catalogWait = new Promise<void>(resolve => { release = resolve })
@@ -4341,6 +4353,7 @@ test('/attach to a session the other surface holds is refused and keeps the sock
   host.add('session-b', '/repo/b')
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     await untilBridged(host)
     const held = host.created[0] ?? ''
     const client = await attached(host, dir, 'session-b')
@@ -4390,6 +4403,7 @@ test('reclaiming a tty-held session leaves the socket bridge untouched', async (
   host.add('session-b', '/repo/b')
   await withTerminal({ hc: 'hc-tty' }, async () => {
     apply(host.ctx, config({ socketDir: dir }), () => ({ ok: true, io: tty }))
+    tty.feed('/new')
     await untilBridged(host)
     const held = host.created[0] ?? ''
     await attached(host, dir, 'session-b')

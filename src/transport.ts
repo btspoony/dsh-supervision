@@ -48,7 +48,7 @@ export interface Bridge {
   unclaim(session: string): void
   send(frame: OutFrame): void
   close(): void
-  /** True only for the tty's synthesized first hello, which may wait for the factory. */
+  /** True only for the tty's first explicit `/new`, which may wait for the factory. */
   readonly retryOnNoFactory?: boolean
 }
 
