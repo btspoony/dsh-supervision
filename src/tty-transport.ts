@@ -1,13 +1,16 @@
 /**
- * The in-process tty transport: a `dsh web` started inside an hc terminal is
- * its own supervisor, so this transport owns exactly one bridge and no socket.
- * It renders `OutFrame`s through `renderFrame` and reads the same `parseLine`
- * grammar the forwarder feeds, so no protocol rule is implemented twice.
+ * The in-process tty transport: a `dsh web` started inside an hc terminal can
+ * be driven from that terminal, but starting the process is not a takeover.
+ * This transport binds exactly one session and no socket, and only after the
+ * terminal explicitly asks for one with `/new` or `/attach`; until then it is
+ * an idle reporting surface. It renders `OutFrame`s through `renderFrame` and
+ * reads the same `parseLine` grammar the forwarder feeds, so no protocol rule
+ * is implemented twice.
  */
 
 import { isAbsolute } from 'node:path'
 import { PROTO, renderFrame } from 'dsh-supervision-protocol'
-import type { OutFrame } from 'dsh-supervision-protocol'
+import type { HelloFrame, OutFrame } from 'dsh-supervision-protocol'
 import { parseLine } from './stdin.js'
 import type { Bridge, Transport, TransportHandlers } from './transport.js'
 
@@ -46,8 +49,10 @@ export class TtyTransport implements Transport {
   #session: string | undefined
   #closed = false
   #dead = false
-  /** True while the synthesized first hello runs, so only it may wait for the factory. */
+  /** True while the first explicit `/new` runs, so only it may wait for the factory. */
   #booting = false
+  /** False once the first `/new` has sent its hello, whether or not it bound. */
+  #firstNew = true
 
   constructor(io: TtyIO) {
     this.#io = io
@@ -71,19 +76,6 @@ export class TtyTransport implements Transport {
 
   async start(handlers: TransportHandlers): Promise<void> {
     this.#handlers = handlers
-    // The first session is the one a bare `dsh-sup` asks for: create in the
-    // hosting process's directory, so a first command needs no session id.
-    // Only this call may wait for the agent factory; operator commands fail fast.
-    this.#booting = true
-    try {
-      await handlers.hello(
-        { t: 'hello', proto: PROTO, pid: process.pid, new: { cwd: process.cwd() } },
-        this.#bridge,
-      )
-    } finally {
-      this.#booting = false
-    }
-    if (this.#closed) return
     void this.#consume()
   }
 
@@ -265,7 +257,7 @@ export class TtyTransport implements Transport {
       if (cwd === undefined) {
         // The bare arm creates in `process.cwd()` through the create helper, so
         // the absolute-path rule below cannot be bypassed.
-        await handlers.hello({ t: 'hello', proto: PROTO, pid: process.pid }, this.#bridge)
+        await this.#create({ t: 'hello', proto: PROTO, pid: process.pid })
         return
       }
       // Nothing resolves a relative path: accepting one would create the
@@ -274,9 +266,28 @@ export class TtyTransport implements Transport {
         this.#write({ t: 'echo', text: `new failed: ${cwd} is not an absolute path` })
         return
       }
-      await handlers.hello({ t: 'hello', proto: PROTO, pid: process.pid, new: { cwd } }, this.#bridge)
+      await this.#create({ t: 'hello', proto: PROTO, pid: process.pid, new: { cwd } })
       return
     }
     this.#write({ t: 'echo', text: UNBRIDGED })
+  }
+
+  /**
+   * Sends an explicit `/new` hello. The first one may wait for the booting
+   * profile's agent factory; later ones fail fast, because the operator is
+   * past the boot window and a retry is one more line.
+   * @param frame - the hello to send.
+   */
+  async #create(frame: HelloFrame): Promise<void> {
+    const handlers = this.#handlers
+    if (handlers === undefined) return
+    const boot = this.#firstNew
+    this.#firstNew = false
+    this.#booting = boot
+    try {
+      await handlers.hello(frame, this.#bridge)
+    } finally {
+      this.#booting = false
+    }
   }
 }

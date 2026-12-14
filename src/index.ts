@@ -840,8 +840,8 @@ async function attachToWorkspace(registry: WorkspaceRegistryLike, cwd: string, s
 }
 
 /**
- * The tty's first session is created before the profile registers
- * `workspaceRegistry`, so the attach has to wait for it. The timer is unref'd:
+ * A session created at boot can precede the profile's `workspaceRegistry`, so
+ * the attach has to wait for it. The timer is unref'd:
  * a host that never mounts the registry must not keep a process alive for it,
  * and the session stays usable without its UI attribution.
  * @param ctx - the host context, read reflectively on every poll.
@@ -1173,9 +1173,9 @@ function handlersFor(
   /**
    * Create a fresh session in the directory the forwarder named.
    * @param cwd - the absolute directory the session is created in.
-   * @param retryOnNoFactory - only the tty's synthesized first hello waits for
-   *   the booting profile's agent factory; every operator or forwarder path
-   *   fails fast with `create-failed` instead.
+   * @param retryOnNoFactory - only the tty's first explicit `/new` waits for
+   *   the booting profile's agent factory; later `/new`, `/attach` and every
+   *   forwarder hello fail fast with `create-failed` instead.
    */
   const create = async (cwd: string, retryOnNoFactory = false): Promise<AgentLike> => {
     // One aggregate window shared by both readiness signals: a slow profile must
@@ -1186,7 +1186,7 @@ function handlersFor(
     // message; switch to an explicit readiness signal if dsh-agent exposes one.
     for (;;) {
       // Re-read the host services every attempt: a booting profile registers the
-      // preset registry asynchronously, and the tty's first session is created
+      // preset registry asynchronously, and the tty's first `/new` may arrive
       // before it settles. A session created without the preset mount has no
       // tools.
       const agentOptions = defaultModelOf(ctx.get?.('agentDefaultModel'))?.currentSelection()
