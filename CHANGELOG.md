@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-16
+
+### Changed
+
+- Upgrade the `dsh` engine range to `^0.3.0-rc.3`; the lockfile is unaffected by this release.
+- No source change: `0.3.0-rc.3` has no breaking change on the host surface this plugin consumes (the optional `QuestionRequest` timeout additions stay compatible with the read-only `questions`/`agent`/`signal` usage here).
+
 ## [0.3.1] - 2026-12-14
 
 ### Changed
