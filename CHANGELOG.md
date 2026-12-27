@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Changed
+
+- Upgrade the `dsh` engine range to `^0.4.0-rc.1`; the lockfile is unaffected by this release.
+- No source change: `0.4.0-rc.1` has no breaking change on the host surface this plugin consumes (the structural `agents`/`workspaceRegistry`/`sessionController`/`sessionQuery`/`sessionProjections`/`jobs` seams, the session/agent/subagent/approval/user-questions events, and the client inject packages are unchanged; workspace environments and `agent/paused`/`agent/resumed` additions stay compatible with the read-only/reflective usage here).
+
 ## [0.3.2] - 2026-12-16
 
 ### Changed
